@@ -141,7 +141,7 @@ git clone https://github.com/Henry-pigg/Gzhu-campus-skill ~/.codex/skills/gzhu-c
 
 > 每次更新 references 数据库后在此记录最新日期（最新在上）。
 
-- **2026-12-16**：选课评价库重建——腾讯文档《2026选课评价表（最新版）》两个子表全量同步（`推荐and避雷篇` tab=k89mm7 + `选课求助篇` tab=BB08J2，推荐 138 / 避雷 23 / 求助问答 428 条）；`course_eval.md` 重构为「一页速览 → 好课推荐（七大类别）→ 避雷清单 40 条 → 高频问答 12 组 → 历史攻略 → 数据口径」；SKILL.md 更新 course_eval 导航与检索关键词，时效警示新增第 5 条（同一老师相反评价必须两说并陈）；README 补全 references 结构中的 course_eval.md / course_selection.md
+- **2026-12-16**：选课评价库重建——腾讯文档《2026选课评价表（最新版）》两个子表全量同步（`推荐and避雷篇` tab=k89mm7 + `选课求助篇` tab=BB08J2，推荐 138 / 避雷 23 / 求助问答 428 条）；`course_eval.md` 重构为「一页速览 → 好课推荐（七大类别）→ 避雷清单 40 条 → 高频问答 12 组 → 历史攻略 → 数据口径」；SKILL.md 更新 course_eval 导航与检索关键词，时效警示新增第 5 条（同一老师相反评价必须两说并陈）；README 补全 references 结构中的 course_eval.md / course_selection.md；同版合并 2026-10-07 旧版独有条目（新增第六节「旧版补充」，以课程+老师为键去重，旧版有而新版无的 42 条按原话保留）
 - **2026-10-17**：新增 `scripts/contribute.py` 贡献闭环——用户补充数据 → 规范条目 → 自动发 PR（内置隐私门禁、只发 PR 不推 main、无权限自动 fork）；SKILL.md 回答流程增加第 8 步"空结果/时效不足时邀请补充"，retrieval.md 增加「贡献准入规则」；修复 portal.py 凭证读取集成（三平台 `get` 动作 + JSON 解析，替换原失效的 `-Read` 调用）；search.py Windows 路径显示修复；rules.md / campus_knowledge.md 共 15 处行级个人手机号脱敏（保留办公固话，check.py 门禁恢复通过）；新增 LICENSE（MIT）+ NOTICE（上游项目署名）
 - **2026-10-09**：新增 5 个 Python 工具脚本（search 检索 / check 隐私检查 / gpa 计算器 / log_update 日志 / portal 门户 CLI）
 - **2026-10-07**：选课数据库（course_eval.md + course_selection.md）+ MCP 配置文档（MCP-SETUP.md + mcp.example.json）
