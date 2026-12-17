@@ -1,6 +1,6 @@
 ---
 name: gzhu-campus
-description: 回答广州大学（广大、GZHU）的学业与校园问题。用于查培养方案、课程与学分、选课流程和学生评价，核对校历、学籍、转专业、奖助、请假等制度，计算 GPA，查食宿、校园网、交通和办事入口。个人课表、成绩和选课结果仅提供本人查询指引。
+description: 回答广州大学（广大、GZHU）的学业与校园问题。用于查培养方案、课程与学分、选课流程和学生评价，核对校历、学籍、转专业、奖助、请假等制度，计算 GPA，查调退宿、校园网、交通、图书馆、科研竞赛、就业与办事表格。个人课表、成绩和选课结果仅提供本人查询指引。
 ---
 
 # 广州大学校园助手
@@ -11,12 +11,13 @@ description: 回答广州大学（广大、GZHU）的学业与校园问题。用
 
 | 问题 | 首选资料与做法 |
 |---|---|
+| 办事流程、申请表、原文、校区服务、实验班与科研竞赛、就业与档案 | 按事项查[官方入口索引](references/official_catalog.md)。核对对应通知和附件；历史、报道、目录不证明当前开放。 |
 | 课程性质、学分、建议修读学期 | 查[培养方案](references/academics.md)中对应年级和专业的课程表及修读说明。优先用下方课程查询。 |
-| 选课、退课、重修 | [操作手册](references/course_selection.md)只说明怎么操作。判断本轮开放时间、资格及选中方式，要另查当期正式通知。 |
+| 选课、退课、重修 | [操作手册](references/course_selection.md)只说明怎么操作。本轮规则另查当期正式通知；复修记分和转专业轮次先核对[政策版本](references/retrieval.md#政策版本容易混淆的地方)。 |
 | 考勤、作业、给分 | 按课程或教师查[学生评价](references/course_eval.md)，用第五节索引回到原帖。区分推荐、求助、旧表和用户补充；仅有提问不算评价，冲突反馈并列。 |
-| 注册、转专业、成绩、学位、第二课堂、奖助、处分、申诉 | 先定位[学生手册](references/rules.md)的具体条款，再核对[官方文件](references/official-docs/)的版本和适用对象。 |
+| 注册、转专业、成绩、学位、第二课堂、奖助、处分、申诉 | 先定位[学生手册](references/rules.md)的具体条款，再核对[官方入口](references/official_catalog.md)；[旧文件副本](references/official-docs/README.md)不可按文件名认定现行。 |
 | 开学、考试周、假期；请假、离校 | 查[校历](references/calendar.md)的学年学期或[请假指引](references/leave.md)的适用流程。 |
-| 食宿、图书馆、校医院、校园网、快递、运动、公交、校巴、数字广大 | 查[校园生活与服务](references/campus_knowledge.md)，留意校区、楼栋和日期。 |
+| 食宿、图书馆、校医院、校园网、快递、运动、公交、校巴、数字广大 | 查[校园生活与服务](references/campus_knowledge.md)，对照[校区指引](references/official_catalog.md#住宿与校区)。[广州大学吧经验](references/student_sources.md)只作问题线索。 |
 | 本人课表、成绩或选课结果 | 只给[本人登录路径](references/portal-login.md)，也可运行 `python scripts/portal.py --page timetable` 获取离线指引。 |
 
 ## 定位并核对
@@ -25,6 +26,7 @@ description: 回答广州大学（广大、GZHU）的学业与校园问题。用
 
 ```bash
 python scripts/search.py references/rules.md 转专业 --max 20
+python scripts/search.py references/official_catalog.md 调宿 --context 0
 python scripts/courses.py --cohort 2026 --major 智能制造工程 --course 普通化学
 ```
 

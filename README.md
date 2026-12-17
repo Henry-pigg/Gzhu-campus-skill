@@ -4,6 +4,7 @@
 
 - **学业**：[培养方案](references/academics.md)、[选课操作](references/course_selection.md)、[学生评价](references/course_eval.md)、[校历](references/calendar.md)和 GPA 计算。
 - **校园生活**：[食宿、交通、网络与办事入口](references/campus_knowledge.md)，以大学城校区为主，其他校区按条目注明的范围查询。
+- **办事与核实**：[学校文件、表格和办事入口](references/official_catalog.md)，[广州大学吧经验与官方对照](references/student_sources.md)。
 - **制度与流程**：[学生手册](references/rules.md)、[官方文件](references/official-docs/)、[请假与离校](references/leave.md)。
 
 ## 在 AI 编码工具中安装
@@ -63,6 +64,7 @@ git clone https://github.com/Henry-pigg/Gzhu-campus-skill ~/.codex/skills/gzhu-c
 ```bash
 python scripts/courses.py --cohort 2026 --major 智能制造工程 --course 普通化学
 python scripts/search.py references/rules.md 转专业
+python scripts/search.py references/official_catalog.md 调宿 --context 0
 ```
 
 课程查询从培养方案原文提取机电学院 2026 级 5 个专业的 488 条有课号记录，返回 JSON 和原文位置。省略 `--course` 可列出该专业的记录；也可用 `--year 1 --semester 2` 筛选建议大一下修读的课程。索引不代替教务系统的实际开课清单。
@@ -87,7 +89,7 @@ python scripts/contribute.py
 
 ## 数据库更新日志
 
-- **2026-12-17**：新增分专业课程查询，按适用范围和时效核对政策；改为本人登录、投稿先预览。
+- **2026-12-17**：新增分专业查课、官方办事索引和贴吧对照，修正学籍与校园服务说明；本人登录、投稿先预览。
 - **2026-12-16**：合并两张选课评价表，补齐 518 条求助记录，新增教师索引。
 - **2026-10-17**：上线投稿与隐私检查，修复 Windows 检索路径，补充开源署名。
 - **2026-10-09**：新增检索、隐私检查、GPA 计算、日志和门户工具。
