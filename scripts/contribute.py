@@ -1,63 +1,20 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+"""校园贡献：默认离线预览；仅 --publish + 人工确认后创建 PR，不推 main。
+
+python scripts/contribute.py --json @entry.json
+python scripts/contribute.py --publish --json @entry.json
+退出码：0 预览/取消/成功，2 参数或定位失败，3 隐私拦截，4 GitHub 操作失败。
 """
-gzhu-campus 贡献提交器（零依赖：标准库 + gh CLI）
 
-适用场景：用户提问在知识库中检索不到、或信息时效性不足时，邀请用户补充数据；
-本工具把贡献整理成符合本库规范的条目，经 GitHub API 建分支、提交并发起 PR
-（**绝不直接推送 main**，PR 由维护者复核后合并）。
-
-安全边界:
-  - 只发 PR，不推 main；无推送权限时自动 fork 后从 fork 发 PR
-  - 提交前跑 check.py 同款隐私扫描，命中手机号/身份证/疑似密钥即终止
-  - 来源非官方域名的条目一律标 B 层（学生经验），不允许冒充官方
-
-用法:
-  # 交互式（推荐）
-  python scripts/contribute.py
-
-  # JSON 输入（AI 整理好字段后调用）
-  python scripts/contribute.py --json '{"topic":"...","content":"...","source":"..."}'
-  python scripts/contribute.py --json @entry.json
-  cat entry.json | python scripts/contribute.py --json -
-
-  # 只预览不提交（可用本地文件代替远程 main 内容）
-  python scripts/contribute.py --json '...' --dry-run
-  python scripts/contribute.py --json '...' --dry-run --local-file references/campus_knowledge.md
-
-选项:
-  --repo owner/name   目标仓库（默认 Henry-pigg/Gzhu-campus-skill）
-  --ref REF           基线分支（默认 main）
-  --json TEXT         贡献内容 JSON（字符串 / @文件 / - 表示 stdin）
-  --dry-run           只本地预览生成的条目与插入位置，不发起 PR
-  --local-file PATH   配合 --dry-run：用本地文件代替远程内容做预览
-  --yes               跳过交互确认
-
-字段说明（JSON）:
-  topic        条目标题（必填）
-  content      条目正文（必填；课程评价表风格可不填，改用课程字段）
-  source       来源描述，建议带 URL 与年份（必填；亲身经历可写
-               "用户自述（亲身经历，2026-10-17）"）
-  layer        A=官方已查证 / B=学生经验（默认按来源自动判断；
-               仅官方域名来源允许 A，否则自动降级为 B 并警告）
-  target_file  campus_knowledge.md（默认）/ course_eval.md / rules.md / calendar.md ...
-  section      目标小节标题（如 "## 4. 校医院"、"### 体育类"）；
-               缺省按关键词自动路由
-  author       贡献者署名（默认 "<某同学>"；严禁真实姓名/学号）
-  table 风格字段（target_file=course_eval.md 时使用，可缺省填 "—"）:
-    course 课程 / teacher 老师 / attendance 考勤 /
-    assessment 考核方式 / reputation 给分口碑
-
-退出码:
-  0  成功（或 dry-run 完成 / 用户取消）
-  2  用法/字段校验错误
-  3  隐私扫描拦截
-  4  gh CLI / 网络 / GitHub API 错误
-"""
 
 import argparse
 import base64
 import datetime
+import html
+import unicodedata
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
 import json
 import os
 import re
@@ -74,7 +31,7 @@ from check import check_privacy  # noqa: E402  复用发布前隐私扫描（与
 
 DEFAULT_REPO = "Henry-pigg/Gzhu-campus-skill"
 DEFAULT_BRANCH = "main"
-OFFICIAL_HOSTS = ("gzhu.edu.cn",)  # 只有来源落在这些域内才允许标 A 层
+OFFICIAL_HOST = "gzhu.edu.cn"
 TODAY = datetime.date.today().isoformat()
 
 EXIT_OK, EXIT_USAGE, EXIT_PRIVACY, EXIT_API = 0, 2, 3, 4
@@ -109,7 +66,7 @@ class ApiError(Exception):
 
 
 def gh_token():
-    """优先取 gh CLI 的 token，其次 GITHUB_TOKEN 环境变量。"""
+    """仅显式发布时使用，优先取环境变量，再取 gh 登录态。"""
     env = os.environ.get("GITHUB_TOKEN", "").strip()
     if env:
         return env
@@ -126,7 +83,7 @@ def gh_token():
 
 
 def api(token, method, path, payload=None):
-    url = path if path.startswith("http") else "https://api.github.com" + path
+    url = "https://api.github.com" + path
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Authorization", "Bearer " + token)
@@ -151,7 +108,9 @@ def api(token, method, path, payload=None):
 
 def get_remote_file(token, full_repo, path, ref):
     data = api(token, "GET", f"/repos/{full_repo}/contents/{path}?ref={ref}")
-    return base64.b64decode(data["content"]).decode("utf-8")
+    if data.get("type") != "file" or data.get("encoding") != "base64" or not data.get("content"):
+        raise ApiError("未取得完整基线正文")
+    return base64.b64decode("".join(data["content"].split()), validate=True).decode("utf-8")
 
 
 # ---------------------------------------------------------------- 条目构建
@@ -171,7 +130,7 @@ def table_cell(text):
 def build_field_entry(d, layer, experience_style):
     topic = d["topic"].strip()
     source = d["source"].strip()
-    author = d.get("author", "").strip() or "<某同学>"
+    author = "匿名"
     lines = [f"#### {'主题：' if experience_style else ''}{topic}"]
     if experience_style:
         lines.append(multiline_field(d["content"], "经验内容"))
@@ -183,7 +142,7 @@ def build_field_entry(d, layer, experience_style):
         lines.append(multiline_field(source, "来源"))
         lines.append(f"- **更新时间**：{TODAY}")
         if layer == "A":
-            lines.append("- **性质**：官方已查证（用户补充，待维护者复核）")
+            lines.append("- **性质**：官方来源候选（用户补充，待维护者核对原文、范围和时效）")
         else:
             lines.append("- **性质**：学生经验（一方说法，需交叉验证）")
     lines.append(f"- **贡献记录**：{TODAY} 用户补充，经 contribute.py 提交 PR 待复核")
@@ -196,33 +155,31 @@ def build_table_row(d):
         table_cell(d.get("teacher")),
         table_cell(d.get("attendance")),
         table_cell(d.get("assessment")),
-        table_cell(d.get("reputation") or d.get("content")),
+        table_cell(d.get("reputation")),
+        table_cell(d["source"]),
     ]
     return "| " + " | ".join(cells) + " |"
 
 
 # ---------------------------------------------------------------- 小节路由
 
-COURSE_CATEGORIES = [
-    (("思政", "毛概", "马原", "思修", "习思", "近代史", "形势与政策"), "### 思政理论类（毛概 / 习思 / 马原 / 思修 / 近代史）"),
-    (("体育", "乒乓球", "排球", "篮球", "足球", "羽毛球", "网球", "武术", "散打", "轮滑", "舞蹈", "形体"), "### 体育类"),
-    (("英语", "学术英语", "小语种", "日语", "法语", "德语", "西班牙语"), "### 英语类（通用英语 / 通用学术英语 / 小语种）"),
-    (("艺术", "音乐", "美术", "鉴赏", "影视", "书法", "摄影"), "### 艺术与鉴赏类"),
-    (("科技", "编程", "计算机", "python", "心理", "健康", "军事"), "### 科技与实用技能类"),
-    (("创业", "经济", "管理", "商业", "金融", "职场"), "### 创业与经济类"),
-]
+COURSE_SECTION = "## 八、用户补充（学生经验，待复核）"
+COURSE_HEADER = "| 课程 | 教师 | 考勤 | 考核/作业 | 给分口碑 | 来源 |"
+
 
 OFFICIAL_SECTIONS = [
     (("食堂", "饭堂", "美食"), "## 1. 食堂"),
     (("图书馆", "自习", "借阅", "占座"), "## 2. 图书馆"),
     (("宿舍", "热水", "门禁", "报修", "水电"), "## 3. 宿舍"),
-    (("校医院", "门诊", "医保", "看病", "急诊"), "## 4. 校医院"),
+    (("校医院", "门诊", "医保", "看病", "急诊"), "## 4. 校医院（门诊部）"),
     (("校园网", "一卡通", "校园卡", "网费"), "## 5. 校园网与一卡通"),
     (("快递", "驿站", "取件"), "## 6. 快递点"),
     (("体育馆", "运动", "球场", "游泳", "健身房"), "## 7. 体育馆 / 运动场"),
     (("校园跑", "乐跑", "跑步打卡"), "## 8. 校园跑"),
     (("校车", "班车", "校巴", "接驳"), "## 4. 校车 / 班车（校区间与地铁接驳）"),
-    (("地铁", "公交", "出行", "地图"), "## 3. 公交（经停校区的线路与站点）"),
+    (("地铁", "城际"), "## 2. 地铁（大学城北站 / 大学城南站 / 城际广州大学城站）"),
+    (("地图",), "## 1. 大学城校区校园地图与主要建筑分布"),
+    (("公交",), "## 3. 公交（经停校区的线路与站点）"),
     (("数字广大", "企业微信", "教务系统", "缴费", "门户", "选课系统"), "# 三、服务入口（数字广大/企业微信）"),
 ]
 
@@ -236,7 +193,6 @@ EXPERIENCE_SECTIONS = [
     (("水电", "床帘", "收纳", "洗衣机", "校园网", "校园跑"), "## 9. 宿舍生活细节（水电热水 / 床帘收纳 / 洗衣机 / 校园网 / 校园跑体验）"),
 ]
 EXPERIENCE_DEFAULT = "## 5. 校园生活实战"
-COURSE_DEFAULT = "### 其他趣味通识"
 
 
 def match_keywords(text, table):
@@ -247,25 +203,32 @@ def match_keywords(text, table):
 
 
 def is_official_source(source):
-    hosts = re.findall(r"https?://([^/\s]+)", source)
-    return any(h.endswith(OFFICIAL_HOSTS) for h in hosts)
+    """只接受单一学校网页 URL；域名符合条件也不代表内容已核实。"""
+    if not source.isprintable() or re.search(r'[\s\\<>"`]', source) or source.count("://") != 1:
+        return False
+    try:
+        url = urlsplit(source)
+        port = {"https": 443, "http": 80}.get(url.scheme)
+        if not port or not url.hostname or url.username is not None or url.port not in (None, port):
+            return False
+        if not url.netloc.isascii() or url.netloc.endswith(":"):
+            return False
+        host = url.hostname.lower()
+        if host.endswith("."):
+            host = host[:-1]
+    except ValueError:
+        return False
+    labels = host.split(".")
+    if len(host) > 253 or not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                                  for label in labels):
+        return False
+    return host == OFFICIAL_HOST or host.endswith("." + OFFICIAL_HOST)
 
-
-# ---------------------------------------------------------------- 条目插入
 
 def find_heading(lines, heading):
-    """定位小节标题行；支持 '## 4. 校医院' 或 '4. 校医院' 两种写法。"""
-    target = heading.strip()
-    bare = re.sub(r"^#+\s*", "", target)
-    for i, line in enumerate(lines):
-        s = line.strip()
-        if s == target or (s.startswith("#") and s.lstrip("#").strip() == bare):
-            return i
-    for i, line in enumerate(lines):
-        s = line.strip()
-        if s.startswith("#") and (bare in s or s.lstrip("#").strip().startswith(bare)):
-            return i
-    return None
+    """不模糊匹配：同名或不存在时交由维护者处理。"""
+    indexes = [i for i, line in enumerate(lines) if line.strip() == heading]
+    return indexes[0] if len(indexes) == 1 else None
 
 
 def section_end(lines, start):
@@ -294,60 +257,46 @@ def insert_field_entry(content, heading, entry, experience_style):
     return "\n".join(new)
 
 
-def insert_table_row(content, heading, row):
+def insert_table_row(content, row):
+    """新意见不混入历史快照，首次追加时连同表头一起预览。"""
     lines = content.split("\n")
-    idx = find_heading(lines, heading)
-    if idx is None:
-        die(EXIT_USAGE, f"找不到课程分类小节 {heading!r}（course_eval.md 的 ### 标题）")
-    end = section_end(lines, idx)
-    # 找表头分隔行（|---|---|）：整行只含 | - : 空格
-    sep = None
-    for j in range(idx + 1, end):
-        s = lines[j].strip()
-        if s.startswith("|") and set(s) <= set("|-: "):
-            sep = j
-            break
-    if sep is None:
-        die(EXIT_USAGE, f"小节 {heading!r} 下没有找到表格（|----| 分隔行）")
-    n_cols = lines[sep].count("|") - 1
-    if row.count("|") - 1 != n_cols:
-        die(EXIT_USAGE, f"表格列数不匹配：表头 {n_cols} 列，本行 {row.count('|') - 1} 列")
-    last = sep
-    for j in range(sep + 1, end):
-        if lines[j].lstrip().startswith("|"):
-            last = j
+    if COURSE_SECTION not in [line.strip() for line in lines]:
+        addition = "\n".join([COURSE_SECTION, "", COURSE_HEADER, "|---|---|---|---|---|---|", row])
+        return content + "\n\n" + addition + "\n", addition
+    idx = find_heading(lines, COURSE_SECTION)
+    if idx is None or lines[idx + 2:idx + 4] != [COURSE_HEADER, "|---|---|---|---|---|---|"]:
+        die(EXIT_USAGE, "补充表结构已变化，请维护者核对。")
+    pos = idx + 4
+    while pos < len(lines) and lines[pos].startswith("|"):
+        pos += 1
+    return "\n".join(lines[:pos] + [row] + lines[pos:]), row
+
+
+def privacy_gate(*fields):
+    """扫描所有新增内容（含链接和 PR 元数据）；不把可疑值回显到终端。"""
+    for text in fields:
+        for _ in range(4):
+            text = unicodedata.normalize("NFKC", text)
+            if any(unicodedata.category(ch) in ("Cf", "Cs", "Cc") and ch != "\n" for ch in text):
+                die(EXIT_PRIVACY, "存在隐藏或控制字符，请删除后重试。")
+            errors, warnings = check_privacy("<contribute>", text.splitlines(), include_urls=True)
+            if errors or warnings:
+                die(EXIT_PRIVACY, f"疑似隐私信息：{(errors or warnings)[0][1]}，请脱敏后重试。")
+            if re.search(r"(?i)(?:密码|验证码|学号|手机号|cookie|authorization|session(?:id)?|token|password|secret|api[_-]?key|pwd)\s*[:=]\s*\S+", text):
+                die(EXIT_PRIVACY, "发现疑似凭证字段，请移除后重试。")
+            for link in re.findall(r"(?i)https?://[^\s<>]+", text):
+                try:
+                    if urlsplit(link).username is not None:
+                        die(EXIT_PRIVACY, "链接包含身份信息，请使用公开链接。")
+                except ValueError:
+                    die(EXIT_PRIVACY, "链接格式不明确，请核对。")
+            decoded = html.unescape(unquote(text))
+            if text == decoded:
+                break
+            text = decoded
         else:
-            break
-    new = lines[: last + 1] + [row] + lines[last + 1:]
-    return "\n".join(new)
+            die(EXIT_PRIVACY, "多层编码无法确认安全，请提供可读文本。")
 
-
-def is_experience_section(content, heading):
-    lines = content.split("\n")
-    idx = find_heading(lines, heading)
-    if idx is None:
-        return heading in [h for _, h in EXPERIENCE_SECTIONS] or heading == EXPERIENCE_DEFAULT
-    for j in range(idx, -1, -1):
-        if lines[j].startswith("# "):
-            return "学生经验" in lines[j]
-    return False
-
-
-# ---------------------------------------------------------------- 隐私扫描
-
-def privacy_gate(entry_text):
-    errors, warns = check_privacy("<contribute>", entry_text.split("\n"))
-    for ln, kind, val in errors:
-        print(f"  [拦截] 第 {ln} 行 {kind}：{val}", file=sys.stderr)
-    if errors:
-        die(EXIT_PRIVACY,
-            "条目中包含隐私信息（手机号/身份证/疑似密钥等），已终止提交。"
-            "请删除敏感内容后重试；正文中如需留联系方式，请引导对方使用官方渠道。")
-    for ln, kind, val in warns:
-        warn(f"条目第 {ln} 行{kind}：{val}（请人工确认是否为公开信息）")
-
-
-# ---------------------------------------------------------------- PR 流程
 
 def ensure_write_access(token, owner, repo):
     """返回 (full_repo, head_prefix)。无推送权限时自动 fork。"""
@@ -367,16 +316,16 @@ def ensure_write_access(token, owner, repo):
     fork = f"{me}/{repo}"
     for _ in range(30):
         try:
-            api(token, "GET", f"/repos/{fork}")
+            candidate = api(token, "GET", f"/repos/{fork}")
+            if candidate.get("parent", {}).get("full_name", "").lower() != f"{owner}/{repo}".lower():
+                die(EXIT_API, "同名仓库不是目标仓库的直接 fork，已停止。")
             return fork, f"{me}:"
         except ApiError:
             time.sleep(2)
     die(EXIT_API, "fork 创建超时，请稍后重试。")
 
 
-def create_branch_commit(token, full_repo, path, new_content, base_branch, new_branch, message):
-    ref = api(token, "GET", f"/repos/{full_repo}/git/ref/heads/{base_branch}")
-    base_sha = ref["object"]["sha"]
+def create_branch_commit(token, full_repo, path, new_content, base_sha, new_branch, message):
     base_tree = api(token, "GET", f"/repos/{full_repo}/git/commits/{base_sha}")["tree"]["sha"]
     blob = api(token, "POST", f"/repos/{full_repo}/git/blobs",
                {"content": new_content, "encoding": "utf-8"})
@@ -385,15 +334,8 @@ def create_branch_commit(token, full_repo, path, new_content, base_branch, new_b
                 "tree": [{"path": path, "mode": "100644", "type": "blob", "sha": blob["sha"]}]})
     commit = api(token, "POST", f"/repos/{full_repo}/git/commits",
                  {"message": message, "tree": tree["sha"], "parents": [base_sha]})
-    try:
-        api(token, "POST", f"/repos/{full_repo}/git/refs",
-            {"ref": f"refs/heads/{new_branch}", "sha": commit["sha"]})
-    except ApiError as e:
-        if "already exists" not in str(e):
-            raise
-        new_branch += "-" + datetime.datetime.now().strftime("%H%M%S")
-        api(token, "POST", f"/repos/{full_repo}/git/refs",
-            {"ref": f"refs/heads/{new_branch}", "sha": commit["sha"]})
+    api(token, "POST", f"/repos/{full_repo}/git/refs",
+        {"ref": f"refs/heads/{new_branch}", "sha": commit["sha"]})
     return new_branch
 
 
@@ -410,15 +352,15 @@ def load_json_arg(text):
     elif text.startswith("@"):
         p = text[1:]
         if not os.path.isfile(p):
-            die(EXIT_USAGE, f"文件不存在：{p}")
+            die(EXIT_USAGE, "输入文件不存在。")
         with open(p, encoding="utf-8") as f:
             raw = f.read()
     else:
         raw = text
     try:
         d = json.loads(raw)
-    except ValueError as e:
-        die(EXIT_USAGE, f"JSON 解析失败：{e}")
+    except ValueError:
+        die(EXIT_USAGE, "JSON 解析失败。")
     if not isinstance(d, dict):
         die(EXIT_USAGE, "JSON 顶层必须是对象")
     return d
@@ -459,225 +401,155 @@ def ask_multiline(prompt):
 def interactive():
     print("=" * 56)
     print(" 广州大学校园知识库 · 贡献提交（contribute.py）")
-    print(" 知识库未收录/信息过时，欢迎补充；仅发 PR，由维护者复核")
+    print(" 默认仅本地预览；公开内容请先自行脱敏。")
     print("=" * 56)
     d = {}
     d["topic"] = ask("条目标题", required=True)
     d["content"] = ask_multiline("条目内容")
     d["source"] = ask("来源（平台+标题/URL+年份；亲身经历写“用户自述”）", required=True)
-    layer = ask("证据层（A=官方已查证 / B=学生经验）", "B").upper()
+    layer = ask("来源（A=官方来源候选 / B=个人经验）", "B").upper()
     d["layer"] = layer if layer in ("A", "B") else "B"
-    author = ask("署名（默认匿名）", "<某同学>")
-    if re.fullmatch(r"[\u4e00-\u9fa5]{2,4}", author):
-        warn("检测到疑似真实姓名，已按匿名处理。")
-        author = "<某同学>"
-    d["author"] = author
     return d
 
 
 def validate(d):
-    errors = []
-    topic = str(d.get("topic") or "").strip()
-    if not topic:
-        errors.append("缺少 topic（条目标题）")
-    elif len(topic) > 80:
-        errors.append("topic 过长（>80 字）")
-    content = str(d.get("content") or "").strip()
-    table_fields = any(str(d.get(k) or "").strip()
-                       for k in ("course", "teacher", "attendance", "assessment", "reputation"))
-    style = "table" if (not content and table_fields) else "field"
-    if style == "field" and not content:
-        errors.append("缺少 content（条目内容）；课程评价请改用 course/teacher/attendance/assessment/reputation 字段")
-    source = str(d.get("source") or "").strip()
-    if not source:
-        errors.append("缺少 source（来源；亲身经历可写“用户自述（亲身经历，日期）”）")
-    if errors:
-        for e in errors:
-            print(f"  [校验] {e}", file=sys.stderr)
-        die(EXIT_USAGE, "字段校验未通过")
-    d["topic"], d["content"], d["source"] = topic, content, source
-    d["_style"] = style
+    if not all(isinstance(v, str) for v in d.values()):
+        die(EXIT_USAGE, "所有字段都应为字符串。")
+    privacy_gate(*d.values())
+    fields = {"topic", "content", "source", "layer", "section", "target_file", "author",
+              "course", "teacher", "attendance", "assessment", "reputation"}
+    if set(d) - fields:
+        die(EXIT_USAGE, "存在不支持的字段。")
+    d = {k: v.strip() for k, v in d.items()}
+    if not d.get("topic") or len(d["topic"]) > 80 or not d.get("source"):
+        die(EXIT_USAGE, "需提供 topic（1–80 字）与 source。")
+    if any("\n" in v for k, v in d.items() if k != "content"):
+        die(EXIT_USAGE, "只有 content 可以换行。")
+    if d.get("author") not in (None, "", "匿名", "<某同学>"):
+        die(EXIT_PRIVACY, "条目只接受匿名贡献，请移除署名。")
+    table = any(d.get(k) for k in ("course", "teacher", "attendance", "assessment", "reputation"))
+    if table:
+        if d.get("content") or not d.get("course") or not any(d.get(k) for k in ("attendance", "assessment", "reputation")):
+            die(EXIT_USAGE, "课程评价请提供 course 及至少一项 attendance、assessment、reputation，不填 content。")
+    elif not d.get("content"):
+        die(EXIT_USAGE, "缺少 content。")
+    d["_style"] = "table" if table else "field"
     return d
 
 
 def resolve_layer(d):
-    source = d["source"]
-    official = is_official_source(source)
-    layer = str(d.get("layer") or "").strip().upper()
-    if layer not in ("A", "B"):
-        layer = "A" if official else "B"
-    if layer == "A" and not official:
-        warn(f"来源不是官方域名（{' / '.join(OFFICIAL_HOSTS)}），已自动降级为 B 层（学生经验）。")
-        layer = "B"
-    if layer == "A" and d["_style"] == "table":
-        warn("选课评价库全部为学生经验（B 层），已降级为 B。")
-        layer = "B"
-    d["_layer"] = layer
+    requested = d.get("layer", "B").upper()
+    if requested not in ("A", "B"):
+        die(EXIT_USAGE, "layer 仅支持 A 或 B。")
+    if requested == "A" and (d["_style"] == "table" or not is_official_source(d["source"])):
+        warn("非单一学校网址或属于课程评价，按 B 层处理。")
+        requested = "B"
+    d["_layer"] = requested
     return d
 
 
-def route(d, content_hint=""):
-    style = d["_style"]
-    layer = d["_layer"]
-    target = str(d.get("target_file") or "").strip()
-    section = str(d.get("section") or "").strip()
-    text = " ".join([d["topic"], d["content"], d.get("course") or "",
-                     d.get("teacher") or "", d.get("reputation") or "", content_hint])
-    if style == "table" or target == "course_eval.md":
-        if style != "table":
-            die(EXIT_USAGE, "course_eval.md 只接受表格风格条目，请提供 "
-                            "course/teacher/attendance/assessment/reputation 字段，"
-                            "或改投 campus_knowledge.md")
-        if not target:
-            target = "course_eval.md"
-        if not section:
-            section = match_keywords(text, COURSE_CATEGORIES) or COURSE_DEFAULT
-        return target, section, "table"
-    if not target:
-        target = "campus_knowledge.md"
-    if not section:
-        if layer == "A":
-            section = match_keywords(text, OFFICIAL_SECTIONS)
-            if not section:
-                die(EXIT_USAGE, "A 层条目无法自动判断小节，请用 section 字段显式指定"
-                                "（如 \"## 4. 校医院\"、\"# 三、服务入口（数字广大/企业微信）\"）")
-        else:
-            section = match_keywords(text, EXPERIENCE_SECTIONS) or EXPERIENCE_DEFAULT
-    return target, section, "field"
+def route(d):
+    table = d["_style"] == "table"
+    target = "course_eval.md" if table else "campus_knowledge.md"
+    path = "references/" + target
+    if d.get("target_file") not in (None, "", target, path):
+        die(EXIT_USAGE, "目标文件与条目类型不一致。")
+    if table:
+        options, default = [], COURSE_SECTION
+    elif d["_layer"] == "A":
+        options, default = OFFICIAL_SECTIONS, None
+    else:
+        options, default = EXPERIENCE_SECTIONS, EXPERIENCE_DEFAULT
+    section = d.get("section") or match_keywords(d["topic"] + " " + d.get("content", ""), options) or default
+    if not section or section not in [h for _, h in options] + [default]:
+        die(EXIT_USAGE, "无法定位对应分区，请按条目类型指定准确的小节标题。")
+    return path, section
 
-
-def repo_path(target_file):
-    t = target_file.strip().lstrip("./")
-    if "/" not in t:
-        t = "references/" + t
-    if not t.endswith(".md"):
-        die(EXIT_USAGE, f"只支持提交 .md 文件（收到 {t}）")
-    return t
-
-
-# ---------------------------------------------------------------- 主流程
 
 def main():
-    ap = argparse.ArgumentParser(
-        description="gzhu-campus 贡献提交器：把用户补充整理为规范条目并发起 PR（绝不直接推 main）")
-    ap.add_argument("--repo", default=DEFAULT_REPO, help=f"目标仓库（默认 {DEFAULT_REPO}）")
-    ap.add_argument("--ref", default=DEFAULT_BRANCH, help=f"基线分支（默认 {DEFAULT_BRANCH}）")
-    ap.add_argument("--json", dest="json_arg", help="贡献内容 JSON（字符串 / @文件 / - 表示 stdin）")
-    ap.add_argument("--dry-run", action="store_true", help="只本地预览，不发起 PR")
-    ap.add_argument("--local-file", help="配合 --dry-run：用本地文件代替远程内容做预览")
-    ap.add_argument("--yes", action="store_true", help="跳过交互确认")
+    ap = argparse.ArgumentParser(description="默认仅在本地预览；显式发布且人工确认后才发 PR。", allow_abbrev=False)
+    ap.add_argument("--json", dest="json_arg", help="JSON / @文件 / - 表示 stdin")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="离线预览（默认）")
+    mode.add_argument("--publish", action="store_true", help="从 GitHub 取基线，确认后公开发 PR")
+    ap.add_argument("--local-file", help="仅预览：指定同名本地参考文件")
     args = ap.parse_args()
+    if args.publish and (args.local_file is not None or args.json_arg == "-"):
+        die(EXIT_USAGE, "发布需要交互确认，不支持 --local-file 或 --json -。")
+    try:
+        d = resolve_layer(validate(load_json_arg(args.json_arg) if args.json_arg else interactive()))
+    except (OSError, UnicodeError):
+        die(EXIT_USAGE, "无法读取 JSON，请检查文件及编码。")
+    path, section = route(d)
+    owner, repo = DEFAULT_REPO.split("/")
+    stem = Path(path).stem.replace("_", "-")
+    branch = f"contribute/{stem}-{datetime.datetime.now():%Y%m%d-%H%M%S}"
+    message = f"contribute({stem}): {d['topic'][:40]}"
+    title = f"contribute: {d['topic'][:50]}"
+    body = build_pr_body(d, path, section)
+    table = d["_style"] == "table"
+    experience = d["_layer"] == "B"
+    entry = build_table_row(d) if table else build_field_entry(d, d["_layer"], experience)
+    privacy_gate(path, section, branch, message, title, body, entry)
 
-    if args.local_file and not args.dry_run:
-        die(EXIT_USAGE, "--local-file 只能配合 --dry-run 使用（避免陈旧本地内容覆盖远程）")
-    if "/" not in args.repo:
-        die(EXIT_USAGE, f"--repo 需为 owner/name 形式（收到 {args.repo!r}）")
-    owner, repo = args.repo.split("/", 1)
-
-    d = load_json_arg(args.json_arg) if args.json_arg else interactive()
-    d = validate(d)
-    d = resolve_layer(d)
-
-    target_file, section, style = route(d)
-    path = repo_path(target_file)
-
-    # ---- 取基线内容
-    token = None
-    if args.local_file:
-        if os.path.basename(args.local_file) != os.path.basename(path):
-            die(EXIT_USAGE, f"--local-file 的文件名与路由目标 {path} 不一致；"
-                            f"如需预览其他文件，请用 target_file 字段显式指定")
-        if not os.path.isfile(args.local_file):
-            die(EXIT_USAGE, f"本地文件不存在：{args.local_file}")
-        with open(args.local_file, encoding="utf-8") as f:
-            content = f.read()
-        info(f"使用本地文件预览：{args.local_file}")
-    else:
+    if args.publish:
         token = gh_token()
         try:
-            content = get_remote_file(token, args.repo, path, args.ref)
-        except ApiError as e:
-            die(EXIT_API, f"读取远程文件失败：{e}")
-        info(f"已拉取远程 {args.repo}:{args.ref} 的 {path}")
-
-    # ---- 生成条目并插入
-    experience_style = (style == "field"
-                        and is_experience_section(content, section))
-    if style == "table":
-        entry = build_table_row(d)
-        new_content = insert_table_row(content, section, entry)
+            ref = api(token, "GET", f"/repos/{DEFAULT_REPO}/git/ref/heads/{DEFAULT_BRANCH}")
+            base = ref["object"]["sha"]
+            content = get_remote_file(token, DEFAULT_REPO, path, base)
+        except (ApiError, KeyError, ValueError):
+            die(EXIT_API, "无法获取 GitHub 基线，未提交。")
     else:
-        entry = build_field_entry(d, d["_layer"], experience_style)
-        new_content = insert_field_entry(content, section, entry, experience_style)
+        local = Path(args.local_file) if args.local_file else Path(HERE).parent / path
+        if local.name != Path(path).name or not local.is_file():
+            die(EXIT_USAGE, "本地参考文件名应与目标文件一致。")
+        try:
+            content = local.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            die(EXIT_USAGE, "无法读取本地参考文件，请检查安装。")
 
-    privacy_gate(entry)
-
-    # ---- 预览
-    print()
-    print("-" * 56)
-    print(f"目标文件：{path}")
-    print(f"目标小节：{section}")
-    print(f"证据层　：{d['_layer']}（{'官方已查证' if d['_layer'] == 'A' else '学生经验，一方说法'}）")
-    print(f"贡献者　：{d.get('author') or '<某同学>'}")
-    print("-" * 56)
-    print("将插入以下条目：")
-    print()
-    print(entry)
-    print("-" * 56)
-    if args.dry_run:
-        print("[dry-run] 未发起 PR。插入位置预览（目标小节末尾附近）：")
-        lines = new_content.split("\n")
-        idx = find_heading(lines, section)
-        end = section_end(lines, idx)
-        first_entry_line = entry.split("\n")[0]
-        ins = next((k for k in range(idx, end) if lines[k] == first_entry_line), None)
-        n_ins = len(entry.split("\n"))
-        lo = max(idx, (ins if ins is not None else end) - 12)
-        for i in range(lo, min(end + 3, len(lines))):
-            mark = ">>" if (ins is not None and ins <= i < ins + n_ins) else "  "
-            print(f"{mark} {i + 1:4d}| {lines[i]}")
-        bye("\n[dry-run] 完成，未做任何更改。")
-
-    if not args.yes:
-        if input("确认提交 PR？[y/N]: ").strip().lower() not in ("y", "yes"):
-            bye()
-
-    # ---- 建分支 + 提交 + 发 PR
-    full_repo, head_prefix = ensure_write_access(token, owner, repo)
-    stem = re.sub(r"[^a-z0-9]+", "-", os.path.splitext(os.path.basename(path))[0].lower()).strip("-")
-    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    branch = f"contribute/{stem}-{ts}"
-    message = f"contribute({stem}): {d['topic'][:40]}"
+    if table:
+        new_content, addition = insert_table_row(content, entry)
+    else:
+        new_content = insert_field_entry(content, section, entry, experience)
+        addition = entry if experience else entry + "\n\n---"
+    # 只追加审核过的内容，不重新提交本地资料或替换既有远端文本。
+    privacy_gate(addition)
+    print(f"目标：{DEFAULT_REPO}:{DEFAULT_BRANCH}  分支：{branch}")
+    print(f"提交：{message}\n标题：{title}\n{body}\n新增内容：\n{addition}")
+    if not args.publish:
+        print("[dry-run] 仅本地预览，未联网或提交。")
+        return
+    print(f"基线：{base}。GitHub 账号及上述内容将公开；无写权限时会先创建 fork。")
+    if ask("确认创建分支、提交并发起公开 PR？[y/N]").lower() not in ("y", "yes"):
+        bye()
     try:
-        branch = create_branch_commit(token, full_repo, path, new_content,
-                                      args.ref, branch, message)
-        pr = create_pr(token, owner, repo, head_prefix + branch,
-                       f"contribute: {d['topic'][:50]}", build_pr_body(d, path, section))
-    except ApiError as e:
-        die(EXIT_API, f"GitHub API 操作失败：{e}")
-
-    print()
-    info(f"PR 已创建：{pr.get('html_url')}")
-    info("条目已由隐私扫描门禁；合并前请维护者按 PR 内清单复核。")
-    print()
-    print("后续：维护者复核合并后，可运行 scripts/check.py --dir references 全量复查，"
-          "并用 scripts/log_update.py 记录本次更新。")
+        current = api(token, "GET", f"/repos/{DEFAULT_REPO}/git/ref/heads/{DEFAULT_BRANCH}")
+        if current["object"]["sha"] != base:
+            die(EXIT_API, "远端已更新，请重新核对预览。")
+        full_repo, prefix = ensure_write_access(token, owner, repo)
+        branch = create_branch_commit(token, full_repo, path, new_content, base, branch, message)
+        pr = create_pr(token, owner, repo, prefix + branch, title, body)
+    except (ApiError, KeyError, ValueError):
+        die(EXIT_API, "GitHub 操作失败，请先核对远端分支及 PR 状态再重试。")
+    info(f"已创建 PR：{pr.get('html_url')}，待维护者复核。")
 
 
 def build_pr_body(d, path, section):
-    layer_desc = "A（官方已查证）" if d["_layer"] == "A" else "B（学生经验，一方说法，需交叉验证）"
+    layer_desc = "A 候选（待核对原文、范围、时效）" if d["_layer"] == "A" else "B（学生经验，一方说法，需交叉验证）"
     return f"""## 贡献条目
 
 - **主题**：{d['topic']}
 - **目标文件**：`{path}` → `{section}`
 - **来源**：{d['source']}
 - **证据层**：{layer_desc}
-- **贡献者**：{d.get('author') or '<某同学>'}
+- **贡献者**：匿名（GitHub 账号仍可见）
 
 ## 维护者复核清单
 
 - [ ] 来源可访问，且与条目内容一致
-- [ ] 与既有条目无重复；若与 A 层条目冲突，以 A 层为准并提示 B 层可能滞后
+- [ ] 与既有条目无重复；按适用范围和生效时间核对冲突，未核实前不得作为官方结论
 - [ ] 无隐私信息（手机号 / 学号 / 身份证 / 邮箱 / 真实姓名）
 - [ ] 时效标注合理（年份、文号已带上）
 - [ ] 合并后运行 `python scripts/check.py --dir references` 复查

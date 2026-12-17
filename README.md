@@ -1,55 +1,18 @@
-# GZHU Campus 广州大学校园助手 Skill
+# GZHU Campus｜广州大学校园助手
 
-面向广州大学在校生（主校区：大学城校区）的校园知识问答 AI Skill。回答广州大学校园生活、制度、学业、交通、办事流程等任何问题时使用本 Skill。
+查课程、读校规、找办事入口。公开资料按需读取，不用部署服务，也不用提供学号或密码。
 
-## 能力范围
-
-- **生活服务**：食堂 / 宿舍 / 图书馆 / 校医院 / 校园网 / 快递 / 运动场 / 校园跑
-- **交通信息**：校区地图 / 地铁 / 公交 / 校车
-- **线上服务入口**：数字广大 / 企业微信 / 教务系统
-- **制度规则**：注册 / 学籍 / 转专业 / 绩点 GPA / 学位授予 / 第二课堂 / 奖助学金 / 违纪处分 / 申诉
-- **学业培养**：机械与电气工程学院各专业培养方案、课程学分
-- **校历安排**：学期周次、报到注册、考试周、寒暑假
-- **办事流程**：请假与离校报备
-- **选课与口碑**：教务选课操作（正常 / 补修 / 重修 / 提前修读）、退课、课表查询；老师给分、考勤、避雷等选课评价（B 层学生经验）
-- **学生经验**：食堂推荐 / 选课技巧 / 宿舍实况
-
-## 仓库结构
-
-```
-Gzhu-campus-skill/
-├── SKILL.md                          # Skill 主文件：回答流程、领域导航、时效警示
-├── LICENSE                           # MIT License
-├── NOTICE                            # 上游开源项目署名（MIT）
-├── scripts/
-│   ├── gzhu-credential.ps1           # Windows DPAPI 加密凭证存取脚本
-│   ├── gzhu-credential-mac.sh        # macOS Keychain 凭证存取脚本
-│   ├── gzhu-credential-linux.sh      # Linux Secret Service (libsecret) 凭证脚本
-│   ├── search.py                     # 知识库检索器（多关键词 AND/OR + 上下文）
-│   ├── check.py                      # 发布前健康检查（隐私/待补充/格式）
-│   ├── contribute.py                 # 贡献提交器（用户补充数据 → 规范条目 → 自动发 PR）
-│   ├── gpa.py                        # 成绩计算器（GPA/加权/绩点分布）
-│   ├── log_update.py                 # README 更新日志自动插入
-│   └── portal.py                     # 校园门户登录 CLI（可选，需 Playwright）
-└── references/                       # 知识库参考文件
-    ├── academics.md                  # 机械与电气工程学院培养方案（5 个专业）
-    ├── calendar.md                   # 2026-2027 学年校历
-    ├── campus_knowledge.md           # 生活服务 / 地图交通 / 服务入口 / 学生经验
-    ├── course_eval.md                # 选课评价数据库（好课推荐/避雷/求助篇全量问答/旧版补充/老师索引）
-    ├── course_selection.md           # 教务系统选课操作手册
-    ├── leave.md                      # 请假与假期离校报备流程
-    ├── portal-login.md               # 数字广大/教务系统自动登录操作手册
-    ├── retrieval.md                  # 检索契约：A/B/C 证据分层、引用格式、隐私掩码
-    └── rules.md                      # 学生手册 37 项制度全文
-```
+- **学业**：[培养方案](references/academics.md)、[选课操作](references/course_selection.md)、[学生评价](references/course_eval.md)、[校历](references/calendar.md)和 GPA 计算。
+- **校园生活**：[食宿、交通、网络与办事入口](references/campus_knowledge.md)，以大学城校区为主，其他校区按条目注明的范围查询。
+- **制度与流程**：[学生手册](references/rules.md)、[官方文件](references/official-docs/)、[请假与离校](references/leave.md)。
 
 ## 在 AI 编码工具中安装
 
-本 Skill 遵循 [Agent Skills](https://agentskills.io) 开放标准，适用于 OpenCode、Claude Code、Codex、Cursor 等 40+ AI 工具。安装时目标文件夹名请使用 `gzhu-campus`（与 `SKILL.md` 中的 `name` 保持一致）。
+本 Skill 遵循 [Agent Skills](https://agentskills.io) 开放标准，可用于 OpenCode、Claude Code、Codex、Cursor 等支持该规范的工具。安装时目标文件夹名请使用 `gzhu-campus`（与 `SKILL.md` 中的 `name` 保持一致）。
 
-### 方式一：一条命令装到所有工具（推荐）
+### 方式一：使用安装工具
 
-需要 Node.js。CLI 会自动检测已安装的 AI 工具并一次性装好：
+需要 Node.js。按提示选择要安装到的客户端：
 
 ```bash
 npx skills add https://github.com/Henry-pigg/Gzhu-campus-skill
@@ -83,71 +46,54 @@ git clone https://github.com/Henry-pigg/Gzhu-campus-skill ~/.codex/skills/gzhu-c
 
 安装后直接在工具中提问广州大学相关问题即可自动触发；Claude Code 中也可用 `/gzhu-campus` 手动调用。
 
-## 使用方式
+## 怎么问
 
-作为 AI Agent Skill 使用时，回答流程：
+- “2026 级智能制造工程，大一下必须选普通化学吗？” 先核对专业和课程性质，再区分建议修读学期与毕业学分要求。
+- “这轮通识选修要抢吗？” 核对本学期通知。没有当期依据，就标明无法确认，不套用往年规则。
+- “这门课考勤严吗？” 分开列出学生反馈、适用时间和相反说法，不把求助帖当作推荐。
 
-1. **定位领域**：判断问题属于哪个板块，按导航读取对应 references 文件。
-2. **检索答案**：大文件（rules.md、campus_knowledge.md）按关键词定位相关段落。
-3. **标注信息性质**：如实传递信息标签——官方已查证 / 地图数据 / 学生经验（一方说法，需交叉验证）/ 待补充。
-4. **主动提示时效**：涉及交通线路、营业时间、制度细则时提醒"以官方最新通知为准"。
+[SKILL.md](SKILL.md) 负责分流，[检索规则](references/retrieval.md)说明如何比较来源、适用范围与时效。基础问答只需 Markdown。要核对公开网页，可按需配置 [MCP](MCP-SETUP.md)。
 
-## 校园门户自动登录（可选）
+**个人课表和成绩**由本人在[教务系统](https://jwxt.gzhu.edu.cn/)登录查询。助手不读取凭证、不接管登录会话，也不代选或退课。更新不会删除旧版保存在本机的凭证；需要时可[手动清理](references/portal-login.md)。
 
-需要查个人课表、成绩、GPA、办事进度等校内数据时，本 skill 支持把学号密码加密后存在本地，由 AI 通过浏览器自动化（Playwright / Browser Use）登录数字广大（`my.gzhu.edu.cn`）或教务系统（`jwxt.gzhu.edu.cn`）查询。
+## 本地工具
 
-- **Windows**：用 `scripts/gzhu-credential.ps1`，凭证经 Windows DPAPI 加密存于 `%USERPROFILE%\.gzhu-campus\credentials.enc`。
-- **macOS**：用 `scripts/gzhu-credential-mac.sh`，凭证存于 macOS Keychain（钥匙串），服务名 `gzhu-campus`。
-- **Linux**：用 `scripts/gzhu-credential-linux.sh`，凭证存于 Secret Service（GNOME Keyring / KWallet），依赖 `secret-tool`（libsecret）。
-- 加密存储**不在本仓库目录内**，永远不会被 git 提交或推送到 GitHub；每个用户在自己机器上存自己的凭证，互不相干。
-- 安全边界：只查不提交（选课/改密/报名等不可逆操作必须交还给用户）；遇到验证码/二次验证立即交还。
-- 详见 `references/portal-login.md`。
+在仓库根目录用 Python 3 运行，例如：
 
-## MCP 可选依赖（Playwright / Parallel Search）
+```bash
+python scripts/courses.py --cohort 2026 --major 智能制造工程 --course 普通化学
+python scripts/search.py references/rules.md 转专业
+```
 
-本 skill 纯 Markdown 即可运行，但以下场景建议配两个 MCP（很多人没装）：
+课程查询从培养方案原文提取机电学院 2026 级 5 个专业的 488 条有课号记录，返回 JSON 和原文位置。省略 `--course` 可列出该专业的记录；也可用 `--year 1 --semester 2` 筛选建议大一下修读的课程。索引不代替教务系统的实际开课清单。
 
-- **Playwright MCP**（微软官方 `@playwright/mcp`）：校园门户自动登录、真实网页核验需要浏览器自动化
-- **Parallel Search MCP**（Parallel AI 官方，免费免 key）：回答校园最新动态需要联网搜索
-
-安装配置（Claude Desktop / Claude Code / Codex / Cursor 等各客户端）见 **[`MCP-SETUP.md`](MCP-SETUP.md)**，仓库根 `mcp.example.json` 可直接复制使用。
-
-## 内置 Python 工具（可选）
-
-`scripts/` 下 6 个工具，**全部零第三方依赖、跨平台**（需 Python 3），各工具 `python scripts/<工具>.py --help` 查看参数：
-
-| 工具 | 用途 |
+| 脚本 | 用途 |
 |---|---|
-| `search.py` | 知识库检索器：多关键词 AND/OR，输出命中行号 + 上下文窗口 |
-| `check.py` | 发布前健康检查：隐私泄露（手机号/身份证/学号/密钥）、待补充残留、md 结构 |
-| `contribute.py` | 贡献提交器：把用户补充整理为规范条目并发起 PR（内置隐私门禁；只发 PR 不推 main，无推送权限时自动 fork） |
-| `gpa.py` | 成绩计算器：按《成绩管理规定》第四条算 GPA / 加权成绩 / 绩点分布 |
-| `log_update.py` | 更新日志辅助：自动在 README 更新日志顶部插入"日期+一句话" |
-| `portal.py` | 校园门户登录 CLI（**可选**，需 `pip install playwright`）：自动登录 CAS 查课表/成绩 |
+| `scripts/gpa.py` | 根据脱敏的课程、学分和成绩计算 GPA 与加权成绩 |
+| `scripts/portal.py` | 离线显示官方查询入口和操作提示 |
+| `scripts/contribute.py` | 本地预览贡献，确认公开后才发起 PR |
+| `scripts/check.py` | 检查资料中的隐私风险、缺项和格式 |
+| `scripts/log_update.py` | 在下方日志顶部插入一条更新 |
 
-## 贡献数据（用户补充闭环）
+## 贡献资料
 
-知识库未收录某主题、或信息标注"待补充"时，懂行的用户可以直接补充数据，由工具整理成规范条目、自动提交 PR：
+准备主题、内容和来源（附日期），先移除个人信息。默认只在本地预览：
 
-1. 向助手提供三要素：**主题**（一句话标题）、**内容**（具体信息）、**来源**（平台+标题/URL+年份；亲身经历写"用户自述（亲身经历，日期）"）。
-2. 助手调 `python scripts/contribute.py --json '<字段>'`（或交互式运行）；条目样式、目标文件、小节自动路由，也可显式指定。
-3. 提交前自动过隐私门禁（手机号/学号/身份证/邮箱/疑似密钥命中即终止），非官方来源一律标 B 层（学生经验）。
-4. 工具新建 `contribute/<文件>-<时间戳>` 分支并发起 PR——**绝不直接推 main**；无推送权限时自动 fork 后从 fork 发 PR。
-5. 维护者按 PR 内清单复核合并；合并后跑 `scripts/check.py --dir references` 复查即可。
+```bash
+python scripts/contribute.py
+```
 
-准入规则详见 `references/retrieval.md`「贡献准入规则」。
+核对条目和目标小节，确认愿意公开后，再使用 `--publish` 并在终端确认。发布需要 GitHub 授权，可能创建公开 fork 和分支；工具发起 PR，不直接改主分支。详细要求见[贡献准入规则](references/retrieval.md#贡献准入规则)。
 
 ## 数据库更新日志
 
-> 每次更新 references 数据库后在此记录最新日期（最新在上）。
+- **2026-12-17**：新增分专业课程查询，按适用范围和时效核对政策；改为本人登录、投稿先预览。
+- **2026-12-16**：合并两张选课评价表，补齐 518 条求助记录，新增教师索引。
+- **2026-10-17**：上线投稿与隐私检查，修复 Windows 检索路径，补充开源署名。
+- **2026-10-09**：新增检索、隐私检查、GPA 计算、日志和门户工具。
+- **2026-10-07**：收录选课评价与操作手册，补充 MCP 配置指南。
+- **2026-10-06**：新增检索规范、13 篇官方文件和 26 个学院的专业索引。
+- **2026-10-05**：补充校园生活实测和学生经验。
+- **2026-10-02**：发布首版 Skill、5 份参考资料和安装说明。
 
-- **2026-12-16**：选课评价库第 2 版·两表全量重整合并——纠正前一天只摘录求助篇部分条目的问题：「推荐and避雷篇」（tab=k89mm7）好课推荐 139 条 + 选课避雷 23 条全量收录；「选课求助篇」（tab=BB08J2）518 条提问（367 条有回复）逐条全量收录（带原表行号，李涤非、张瑞明等只在求助篇出现的老师不再漏）；`course_eval.md` 重构为「一页速览 → 好课推荐 → 避雷 → 求助篇全量问答 → 旧版补充 42 条 → 按老师速查索引（521 个姓名）→ 历史攻略 → 数据口径」，张瑞明不再放入好课推荐表，只在求助篇（第 457 行）；SKILL.md 导航与关键词同步；同日保留上一版记录
-- **2026-10-17**：新增 `scripts/contribute.py` 贡献闭环——用户补充数据 → 规范条目 → 自动发 PR（内置隐私门禁、只发 PR 不推 main、无权限自动 fork）；SKILL.md 回答流程增加第 8 步"空结果/时效不足时邀请补充"，retrieval.md 增加「贡献准入规则」；修复 portal.py 凭证读取集成（三平台 `get` 动作 + JSON 解析，替换原失效的 `-Read` 调用）；search.py Windows 路径显示修复；rules.md / campus_knowledge.md 共 15 处行级个人手机号脱敏（保留办公固话，check.py 门禁恢复通过）；新增 LICENSE（MIT）+ NOTICE（上游项目署名）
-- **2026-10-09**：新增 5 个 Python 工具脚本（search 检索 / check 隐私检查 / gpa 计算器 / log_update 日志 / portal 门户 CLI）
-- **2026-10-07**：选课数据库（course_eval.md + course_selection.md）+ MCP 配置文档（MCP-SETUP.md + mcp.example.json）
-- **2026-10-06**：三平台加密凭证脚本 + retrieval.md + official-docs 13 篇官方制度 + 26 学院专业索引
-- **2026-10-05**：小红书/贴吧/B站/抖音多平台补采 + 饭堂小摊实测 + 微信文章
-- **2026-10-02**：初始仓库上传（SKILL.md + references 5 个 md + 安装命令）
-> 本仓库内容为个人整理的校园知识库，仅供参考，最终以广州大学官方通知为准。
->
-> 本仓库以 [MIT License](LICENSE) 发布；包含衍生自上游开源项目的内容，署名见 [NOTICE](NOTICE)。
+本项目由个人整理，非校方服务。许可与上游署名见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。

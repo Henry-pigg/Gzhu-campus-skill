@@ -53,11 +53,11 @@ def strip_urls(text):
     return URL_RE.sub("URL", text)
 
 
-def check_privacy(path, lines):
+def check_privacy(path, lines, *, include_urls=False):
     """返回 (errors, warns) 列表。"""
     errors, warns = [], []
     for i, raw in enumerate(lines):
-        line = strip_urls(raw)
+        line = raw if include_urls else strip_urls(raw)
         ln = i + 1
         for m in PHONE_RE.finditer(line):
             errors.append((ln, "疑似手机号", m.group(0)))

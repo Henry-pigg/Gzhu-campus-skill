@@ -4,10 +4,10 @@
 
 | MCP | 官方 | 用途 |
 |---|---|---|
-| **Playwright MCP** | 微软官方 `@playwright/mcp` | 浏览器自动化：校园门户自动登录（查课表/成绩，流程见 `references/portal-login.md`）、打开真实网页核验 |
+| **Playwright MCP** | 微软官方 `@playwright/mcp` | 打开学校公开网页，核对通知原文 |
 | **Parallel Search MCP** | Parallel AI 官方 `search.parallel.ai/mcp` | 免费联网搜索：回答校园最新动态、近期通知等需要实时信息的问题 |
 
-> 学号密码加密存储与此无关：凭证存在本机（Windows DPAPI / macOS Keychain / Linux Secret Service），配置 MCP 不会改变任何安全边界。
+> 只查公开资料。不要向 MCP 传入学号、密码、验证码、Cookie 或个人成绩，也不要接管已登录的浏览器。个人课表和成绩请[自行登录官方门户](references/portal-login.md)。
 
 ## 环境要求
 

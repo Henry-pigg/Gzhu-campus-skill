@@ -106,11 +106,13 @@ def main():
     total_hits = 0
     total_files = 0
     printed = 0
+    failed = False
 
     for path in files:
         try:
             lines = read_lines(path)
         except Exception as e:
+            failed = True
             print(f"[跳过] 无法读取 {path}: {e}", file=sys.stderr)
             continue
 
@@ -118,6 +120,7 @@ def main():
         if not file_hits:
             continue
         total_files += 1
+        total_hits += len(file_hits)
 
         rel = os.path.relpath(path).replace(os.sep, "/")
         if args.list_files:
@@ -128,23 +131,23 @@ def main():
             if printed >= limit:
                 break
             printed += 1
-            total_hits += 1
             print(f"\n==== 文件: {rel} | 命中行 {idx + 1} ====")
             start = max(0, idx - ctx)
             end = min(len(lines), idx + ctx + 1)
             for i in range(start, end):
                 marker = ">>" if i == idx else "  "
                 print(f"{marker} {i + 1:>6} | {lines[i]}")
-        if printed >= limit:
-            break
 
     mode = "任一" if any_mode else "全部"
     if args.list_files:
         print(f"\n共 {total_files} 个文件含命中（关键词: {' '.join(args.keywords)}，模式: {mode}）")
     else:
-        if printed >= limit:
+        if total_hits > printed:
             print(f"\n[提示] 已显示前 {printed} 处，仍有更多命中，可加 --max 扩大或换更精确的关键词")
         print(f"\n共 {total_hits} 处命中 / {total_files} 个文件（关键词: {' '.join(args.keywords)}，模式: {mode}）")
+    if failed:
+        print("[错误] 部分文件无法读取，结果不完整。", file=sys.stderr)
+        return 2
     return 0
 
 
